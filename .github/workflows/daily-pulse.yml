@@ -1,0 +1,48 @@
+name: Daily AI Pulse Ingestion & 60-Day Cleanup
+
+on:
+  schedule:
+    # Runs daily at 06:25 UTC (avoids top-of-hour runner contention & keeps Supabase Free Tier active)
+    - cron: "25 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview fetched & curated items without writing to Supabase"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  daily-pulse-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Conductor, Gemini 2.5 Flash Curator & 60-Day Retention Cleanup
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm run pipeline:daily -- --dry-run
+          else
+            npm run pipeline:daily
+          fi
