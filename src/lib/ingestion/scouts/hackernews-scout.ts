@@ -1,22 +1,18 @@
+import { readUpstreamText } from "@/lib/ingestion/read-upstream";
 import { z } from "zod";
 import type { RawScoutCandidate } from "@/lib/ingestion/types";
 import { DAY_MS } from "@/lib/utils/lifecycle";
 
-const hnAlgoliaResponseSchema = z.object({
-  hits: z
-    .array(
-      z.object({
-        objectID: z.string(),
-        title: z.string(),
-        url: z.string().nullable().optional(),
-        points: z.number().nullable().optional(),
-        num_comments: z.number().nullable().optional(),
-        created_at: z.string(),
-        story_text: z.string().nullable().optional(),
-      }),
-    )
-    .default([]),
+const rowSchema = z.object({
+  objectID: z.string().max(64),
+  title: z.string(),
+  url: z.string().nullable().optional(),
+  points: z.number().nullable().optional(),
+  num_comments: z.number().nullable().optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  story_text: z.string().nullable().optional(),
 });
+const envelopeSchema = z.object({ hits: z.array(z.unknown()) });
 
 const AI_SIGNAL_PATTERN =
   /\b(ai|llm|llms|gpt|openai|anthropic|claude|gemini|deepseek|llama|qwen|mistral|mcp|agent|agents|rag|embedding|embeddings|eval|evals|vllm|inference|transformer|fine-tuning|codex)\b/i;
@@ -60,18 +56,14 @@ export async function runHackerNewsScout(
       cache: "no-store",
     });
 
-    if (!response.ok) {
-      return {
-        candidates: [],
-        warnings: [`Hacker News API returned HTTP ${response.status}`],
-      };
-    }
-
-    const json: unknown = await response.json();
-    const parsed = hnAlgoliaResponseSchema.parse(json);
+    const json: unknown = JSON.parse(await readUpstreamText(response, 512 * 1024));
+    const parsed = envelopeSchema.parse(json);
     const candidates: RawScoutCandidate[] = [];
 
-    for (const hit of parsed.hits) {
+    for (const row of parsed.hits.slice(0, 35)) {
+      const result = rowSchema.safeParse(row);
+      if (!result.success) continue;
+      const hit = result.data;
       if (candidates.length >= maxItems) break;
       if (!AI_SIGNAL_PATTERN.test(hit.title)) continue;
 
@@ -88,7 +80,7 @@ export async function runHackerNewsScout(
         externalId: `hn:${hit.objectID}`,
         publishedAt: hit.created_at,
         rawSummary:
-          hit.story_text?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ??
+          hit.story_text?.slice(0, 8192).replace(/<[^<>]*>?/g, " ").replace(/\s+/g, " ").trim() ??
           `Community discussion on Hacker News (${points} points, ${comments} comments). Thread: ${hnThreadUrl}`,
         defaultCategory: "social_buzz",
         hintTags: ["discussion"],
@@ -100,12 +92,7 @@ export async function runHackerNewsScout(
     }
 
     return { candidates, warnings: [] };
-  } catch (err) {
-    return {
-      candidates: [],
-      warnings: [
-        `Hacker News scout failed: ${err instanceof Error ? err.message : String(err)}`,
-      ],
-    };
+  } catch {
+    return { candidates: [], warnings: ["Hacker News scout failed."] };
   }
 }

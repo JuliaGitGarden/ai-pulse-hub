@@ -1,25 +1,22 @@
+import "server-only";
+import { readUpstreamText } from "@/lib/ingestion/read-upstream";
 import { z } from "zod";
 import type { RawScoutCandidate } from "@/lib/ingestion/types";
 import type { PulseCategory } from "@/lib/types";
 import { DAY_MS } from "@/lib/utils/lifecycle";
 
-const githubSearchResponseSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        id: z.number(),
-        full_name: z.string(),
-        html_url: z.string().url(),
-        description: z.string().nullable().optional(),
-        stargazers_count: z.number(),
-        language: z.string().nullable().optional(),
-        topics: z.array(z.string()).optional(),
-        created_at: z.string(),
-        pushed_at: z.string(),
-      }),
-    )
-    .default([]),
+const rowSchema = z.object({
+  id: z.number(),
+  full_name: z.string().max(200),
+  html_url: z.url(),
+  description: z.string().nullable().optional(),
+  stargazers_count: z.number(),
+  language: z.string().max(80).nullable().optional(),
+  topics: z.array(z.unknown()).max(32).pipe(z.array(z.string().max(64))).optional(),
+  created_at: z.iso.datetime({ offset: true }),
+  pushed_at: z.string(),
 });
+const envelopeSchema = z.object({ items: z.array(z.unknown()) });
 
 interface GitHubQuerySpec {
   label: string;
@@ -92,17 +89,14 @@ export async function runGitHubScout(
 
       const response = await fetchFn(url.toString(), {
         headers,
+        redirect: "error",
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
 
-      if (!response.ok) {
-        throw new Error(`GitHub "${spec.label}" returned HTTP ${response.status}`);
-      }
-
-      const json: unknown = await response.json();
-      const parsed = githubSearchResponseSchema.parse(json);
-      return { spec, items: parsed.items };
+      const json: unknown = JSON.parse(await readUpstreamText(response, 512 * 1024));
+      const parsed = envelopeSchema.parse(json);
+      return { spec, items: parsed.items.slice(0, spec.perPage) };
     }),
   );
 
@@ -112,15 +106,14 @@ export async function runGitHubScout(
     if (!result || !querySpec) continue;
 
     if (result.status === "rejected") {
-      const reason =
-        result.reason instanceof Error
-          ? result.reason.message
-          : String(result.reason);
-      warnings.push(reason);
+      warnings.push(`GitHub query "${querySpec.label}" failed.`);
       continue;
     }
 
-    for (const repo of result.value.items) {
+    for (const row of result.value.items) {
+      const parsed = rowSchema.safeParse(row);
+      if (!parsed.success) continue;
+      const repo = parsed.data;
       const lowerName = repo.full_name.toLowerCase();
       if (seenFullNames.has(lowerName)) continue;
       seenFullNames.add(lowerName);

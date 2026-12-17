@@ -22,18 +22,21 @@ export interface DailyMaintenanceResult {
 export async function runDailyMaintenance(
   options: ConductorOptions = {},
 ): Promise<DailyMaintenanceResult> {
-  const ingestion = await runIngestionPipeline(options);
-
   let purgedExpiredCount = 0;
   let cleanupError: string | undefined;
-
-  if (!options.dryRun) {
-    try {
-      const purgeRes = await runScheduledRetentionPurge();
-      purgedExpiredCount = purgeRes.purgedCount;
-    } catch (err) {
-      cleanupError =
-        err instanceof Error ? err.message : "Retention purge failed.";
+  let ingestion: IngestionRunResult;
+  try {
+    ingestion = await runIngestionPipeline(options);
+  } catch {
+    throw new Error("Ingestion failed.");
+  } finally {
+    if (!options.dryRun) {
+      try {
+        const purge = await runScheduledRetentionPurge();
+        purgedExpiredCount = purge.purgedCount;
+      } catch {
+        cleanupError = "Retention purge failed.";
+      }
     }
   }
 

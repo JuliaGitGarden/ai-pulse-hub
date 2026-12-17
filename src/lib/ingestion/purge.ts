@@ -8,7 +8,7 @@ export async function runScheduledRetentionPurge(): Promise<{
   const { data, error } = await admin.rpc("purge_expired_pulse_items");
 
   if (error) {
-    throw new Error(`Retention cleanup RPC failed: ${error.message}`);
+    throw new Error("Retention cleanup failed.");
   }
 
   return { purgedCount: typeof data === "number" ? data : 0 };

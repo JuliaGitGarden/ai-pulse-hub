@@ -2,7 +2,7 @@ import type {
   NormalizedCandidate,
   RawScoutCandidate,
 } from "@/lib/ingestion/types";
-import { normalizeUrl } from "@/lib/utils/url-normalizer";
+import { normalizeUrl, parseHttpUrl } from "@/lib/utils/url-normalizer";
 
 export interface NormalizationBatchResult {
   normalized: NormalizedCandidate[];
@@ -21,20 +21,25 @@ export function normalizeAndDeduplicateCandidates(
   let invalidDropped = 0;
 
   for (const item of rawCandidates) {
-    if (!item.title.trim() || !item.sourceUrl.trim()) {
+    const sourceUrl = parseHttpUrl(item.sourceUrl.trim())?.href;
+    const publishedMs = Date.parse(item.publishedAt);
+    if (!item.title.trim() || !sourceUrl || !Number.isFinite(publishedMs)) {
       invalidDropped += 1;
       continue;
     }
 
     try {
-      const canonicalUrl = normalizeUrl(item.sourceUrl);
+      const canonicalUrl = normalizeUrl(sourceUrl);
       if (seenUrls.has(canonicalUrl)) {
         continue;
       }
       seenUrls.add(canonicalUrl);
       normalized.push({
         ...item,
-        title: item.title.trim(),
+        sourceUrl,
+        publishedAt: new Date(Math.min(publishedMs, Date.now())).toISOString(),
+        title: item.title.trim().slice(0, 220),
+        rawSummary: item.rawSummary.slice(0, 8192),
         canonicalUrl,
       });
     } catch {

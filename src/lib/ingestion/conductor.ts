@@ -1,4 +1,5 @@
 import "server-only";
+import { parseHttpUrl } from "@/lib/utils/url-normalizer";
 import { deterministicCurator } from "@/lib/ingestion/deterministic-curator";
 import {
   createGeminiCurator,
@@ -14,6 +15,7 @@ import { runRssScout } from "@/lib/ingestion/scouts/rss-scout";
 import type {
   CandidateCurator,
   IngestionRunResult,
+  NormalizedCandidate,
   RawScoutCandidate,
   ScoutKind,
   ScoutRunReport,
@@ -21,6 +23,22 @@ import type {
 import { SEED_TAG_CATALOG } from "@/lib/seed-store";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
+
+async function curateWebLinks(
+  curator: CandidateCurator,
+  candidates: readonly NormalizedCandidate[],
+  allowedSlugs: readonly string[],
+  warnings: string[],
+) {
+  const rows = await curator.curateBatch(candidates, allowedSlugs);
+  const safeRows = rows.filter(row => {
+    const textFields = [row.title, row.source_name, row.external_id ?? "", ...row.tags, ...row.summary_bullets];
+    return parseHttpUrl(row.source_url) && parseHttpUrl(row.canonical_url) &&
+      textFields.every(text => !text.includes("\0") && text.isWellFormed());
+  });
+  if (safeRows.length < rows.length) warnings.push("Skipped items with invalid URLs or text.");
+  return safeRows;
+}
 
 export interface ConductorOptions {
   dryRun?: boolean;
@@ -69,10 +87,7 @@ export async function runIngestionPipeline(
     if (!result || !task) continue;
 
     if (result.status === "rejected") {
-      const msg =
-        result.reason instanceof Error
-          ? result.reason.message
-          : String(result.reason);
+      const msg = "Scout request failed.";
       errors.push(`${task.kind} scout crashed: ${msg}`);
       scoutReports.push({ scout: task.kind, fetched: 0, error: msg });
       continue;
@@ -94,9 +109,11 @@ export async function runIngestionPipeline(
   // If running in dry-run without Supabase configured, curate & preview directly
   if (dryRun && !isSupabaseConfigured()) {
     const allowedSlugs = SEED_TAG_CATALOG.map((t) => t.slug);
-    const previewItems = await curator.curateBatch(
+    const previewItems = await curateWebLinks(
+      curator,
       normalized.slice(0, maxInsertPerRun),
       allowedSlugs,
+      errors,
     );
     return {
       status: errors.length > 0 ? "partial" : "success",
@@ -120,7 +137,7 @@ export async function runIngestionPipeline(
     .select("slug");
 
   if (tagError || !tagRows) {
-    const msg = `Failed to load tag_catalog during ingestion: ${tagError?.message ?? "unknown"}`;
+    const msg = "Failed to load tag catalog during ingestion.";
     errors.push(msg);
     if (!dryRun) {
       await admin.from("pipeline_runs").insert({
@@ -149,16 +166,15 @@ export async function runIngestionPipeline(
   const { fresh, skippedExisting } = await filterNewCandidates(
     normalized,
     async (canonicalUrls) => {
-      const { data: existingRows, error: lookupError } = await admin
-        .from("pulse_items")
-        .select("canonical_url")
-        .in("canonical_url", [...canonicalUrls]);
+      const { data: existingRows, error: lookupError } = await admin.rpc(
+        "existing_ingestion_urls", { urls: [...canonicalUrls] },
+      );
 
       if (lookupError) {
-        throw new Error(`Deduplication lookup failed: ${lookupError.message}`);
+        throw new Error("Deduplication lookup failed.");
       }
       return new Set(
-        (existingRows ?? []).map((r) => String(r.canonical_url)),
+        (existingRows ?? []).map((row: { canonical_url: string }) => row.canonical_url),
       );
     },
   );
@@ -166,7 +182,7 @@ export async function runIngestionPipeline(
   const cappedBatch = fresh.slice(0, maxInsertPerRun);
   const preparedRows =
     cappedBatch.length > 0
-      ? await curator.curateBatch(cappedBatch, allowedSlugs)
+      ? await curateWebLinks(curator, cappedBatch, allowedSlugs, errors)
       : [];
 
   if (dryRun) {
@@ -184,19 +200,19 @@ export async function runIngestionPipeline(
     };
   }
 
-  // 5. Archivist: Upsert net-new rows with ON CONFLICT (canonical_url) DO NOTHING
+  // 5. Archivist: Upsert net-new rows while ignoring conflicts on active canonical URLs
   let itemsAdded = 0;
   if (preparedRows.length > 0) {
     const { data: insertedRows, error: insertError } = await admin
       .from("pulse_items")
       .upsert(preparedRows, {
-        onConflict: "canonical_url",
+        onConflict: "canonical_url,dedup_released_at",
         ignoreDuplicates: true,
       })
       .select("id");
 
     if (insertError) {
-      const msg = `Supabase upsert failed: ${insertError.message}`;
+      const msg = "Failed to store curated items.";
       errors.push(msg);
       await admin.from("pipeline_runs").insert({
         job_type: "ingest",

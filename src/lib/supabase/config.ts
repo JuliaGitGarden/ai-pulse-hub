@@ -14,7 +14,10 @@ export function isSupabaseConfigured(): boolean {
 
   try {
     const parsed = new URL(url);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    return parsed.protocol === "https:" || (
+      process.env.NODE_ENV !== "production" && parsed.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)
+    );
   } catch {
     return false;
   }

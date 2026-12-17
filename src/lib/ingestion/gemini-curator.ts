@@ -1,3 +1,5 @@
+import "server-only";
+import { readUpstreamText, UpstreamStatusError } from "@/lib/ingestion/read-upstream";
 import { z } from "zod";
 import { deterministicCurator } from "@/lib/ingestion/deterministic-curator";
 import type {
@@ -12,47 +14,31 @@ const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const RETIRED_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-1.5-flash"]);
 const DEFAULT_BATCH_SIZE = 10;
 
-const geminiEnvelopeSchema = z.object({
-  candidates: z
-    .array(
-      z.object({
-        content: z
-          .object({
-            parts: z
-              .array(
-                z.object({
-                  text: z.string().optional(),
-                }),
-              )
-              .optional(),
-          })
-          .optional(),
-      }),
-    )
-    .optional(),
+// Check cardinality before walking untrusted elements and building per-element Zod errors.
+function boundedArray<T extends z.ZodType>(element: T, max: number) {
+  return z.custom<unknown[]>(value => Array.isArray(value) && value.length <= max)
+    .pipe(z.array(element));
+}
+
+const geminiPartSchema = z.object({ text: z.string().optional() });
+const geminiCandidateSchema = z.object({
+  content: z.object({ parts: boundedArray(geminiPartSchema, 32).optional() }).optional(),
 });
+const geminiEnvelopeSchema = z.object({ candidates: boundedArray(geminiCandidateSchema, 4).optional() });
 
 function createCuratedBatchZodSchema(allowedTagSlugs: readonly string[]) {
   const allowedSet = new Set(allowedTagSlugs);
-
-  return z.object({
-    items: z.array(
-      z.object({
-        index: z.number().int().min(0),
-        category: z.enum(CATEGORY_SLUGS),
-        summaryBullets: z
-          .array(z.string().trim().min(12).max(240))
-          .min(2)
-          .max(2),
-        tags: z
-          .array(z.string().trim().toLowerCase())
-          .max(5)
-          .transform((tags) =>
-            Array.from(new Set(tags.filter((slug) => allowedSet.has(slug)))).sort(),
-          ),
-      }),
-    ),
+  const item = z.object({
+    index: z.number().int().min(0),
+    category: z.enum(CATEGORY_SLUGS),
+    summaryBullets: z.tuple([
+      z.string().trim().min(12).max(240),
+      z.string().trim().min(12).max(240),
+    ]),
+    tags: boundedArray(z.string().trim().max(64).toLowerCase(), 5)
+      .transform(tags => Array.from(new Set(tags.filter(slug => allowedSet.has(slug)))).sort()),
   });
+  return z.object({ items: boundedArray(item, DEFAULT_BATCH_SIZE) });
 }
 
 function buildGeminiResponseSchema(allowedTagSlugs: readonly string[]) {
@@ -139,6 +125,9 @@ export function createGeminiCurator(
       ? rawModel
       : DEFAULT_GEMINI_MODEL;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > DEFAULT_BATCH_SIZE) {
+    throw new RangeError("Gemini batch size must be an integer from 1 to 10.");
+  }
   const timeoutMs = options.timeoutMs ?? 25_000;
   const fetchFn = options.fetchImpl ?? fetch;
 
@@ -183,6 +172,7 @@ export function createGeminiCurator(
 
           const response = await fetchFn(endpoint, {
             method: "POST",
+            redirect: "error",
             headers: {
               "Content-Type": "application/json",
               "x-goog-api-key": apiKey!,
@@ -213,11 +203,7 @@ export function createGeminiCurator(
             cache: "no-store",
           });
 
-          if (!response.ok) {
-            throw new Error(`Gemini API HTTP ${response.status}`);
-          }
-
-          const rawJson: unknown = await response.json();
+          const rawJson: unknown = JSON.parse(await readUpstreamText(response, 128 * 1024));
           const envelope = geminiEnvelopeSchema.parse(rawJson);
           const jsonText =
             envelope.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
@@ -262,7 +248,7 @@ export function createGeminiCurator(
             });
           }
         } catch (err) {
-          const reason = err instanceof Error ? err.message : String(err);
+          const reason = err instanceof UpstreamStatusError ? err.message : "invalid or unavailable response";
           options.onWarning?.(
             `Gemini curator batch [${offset}..${offset + chunk.length - 1}] fell back to deterministic rules: ${reason}`,
           );

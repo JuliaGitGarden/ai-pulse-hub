@@ -193,4 +193,4 @@ INSERT INTO public.pulse_items (
     now() - INTERVAL '51 days',
     now() - INTERVAL '51 days'
   )
-ON CONFLICT (canonical_url) DO NOTHING;
+ON CONFLICT (canonical_url, dedup_released_at) DO NOTHING;

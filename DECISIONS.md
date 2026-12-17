@@ -78,3 +78,14 @@ This log records key technical decisions, trade-offs considered, and rationale s
 - **Rationale:**
   - Batching 10 items per call keeps a 30-item morning digest at just 3 requests—well below Gemini Free Tier RPM limits.
   - Running `npm run pipeline:daily` directly inside GitHub Actions updates Supabase and purges expired (`>60d`, unbookmarked) items daily even when the developer's PC is off and without requiring a paid serverless host.
+
+---
+
+## ADR-009 — Pre-launch security boundaries (2026-12-17)
+
+- Apply migration 0002 on PostgreSQL 15 or newer before deploying the matching application and scheduled writer. Explicit table and column grants narrow inherited project defaults. A new bookmark requires both the caller's user ID and an item inside the public 60-day window. Supabase Auth manages invitations, with public signups and anonymous sign-ins disabled. Production requires HTTPS Supabase configuration. The shared seed account is for local development.
+- Cleanup runs with the service role's existing table privileges and an empty function search path. It releases expired canonical URLs from deduplication in the same transaction that removes unbookmarked items. A later submission can create a fresh public row while the previous saved copy stays private. Otherwise, a known URL and a duplicate-key error could disclose another user's save. The batch lookup accepts URLs in the RPC body. Active URLs stay unique during concurrent inserts.
+- Bookmark isolation tests execute both migrations in embedded PostgreSQL with four user identities and broad initial grants. These tests cover database behavior. The hosted Auth settings and PostgREST configuration require deployment verification.
+- Quick-Add, ingestion and rendered links accept absolute HTTP and HTTPS URLs up to 2,048 characters. A database write trigger checks schemes on direct writes. A legacy unsafe URL displays as plain text. Secret-bearing clients reject redirects and server code returns controlled error messages.
+- The scouts cap decoded responses at 4 MiB for XML and 512 KiB for GitHub and Hacker News. Gemini responses are limited to 128 KiB. A SAX parser rejects DTDs and limits nesting to 64 levels. Oversized feeds lose that run's coverage. Gemini failures use the deterministic curator. Manual sync reserves a two-minute database cooldown before starting work, including when a request fails.
+- Permission and tag-catalog maintenance tests cover referenced slugs. Catalog renames and deletions briefly lock item writes while checking references. Normal feed reads continue.

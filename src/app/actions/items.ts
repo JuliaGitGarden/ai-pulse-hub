@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import {
   insertQuickAddPulseItem,
+  ItemActionError,
   toggleUserBookmark,
 } from "@/lib/mutations/items";
 import { getAllowedTagCatalog } from "@/lib/queries/feed";
@@ -35,7 +36,7 @@ export async function toggleBookmarkAction(
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Could not update bookmark.",
+      error: err instanceof ItemActionError ? err.message : "Could not update bookmark.",
     };
   }
 }
@@ -83,7 +84,7 @@ export async function quickAddItemAction(
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "Could not add item.",
+      error: err instanceof ItemActionError ? err.message : "Could not add item.",
     };
   }
 }

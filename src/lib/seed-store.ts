@@ -244,6 +244,9 @@ const globalForSeed = globalThis as unknown as {
 };
 
 function getSeedState(): SeedMemoryState {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Supabase configuration is required in production.");
+  }
   if (!globalForSeed.__pulseSeedState) {
     const nowMs = Date.now();
     const bookmarkedIds = new Set<string>();

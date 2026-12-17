@@ -52,12 +52,12 @@ export async function POST(request: Request) {
       ok: result.status !== "error",
       ...result,
       ranAt: new Date().toISOString(),
-    });
-  } catch (err) {
+    }, { status: result.status === "error" ? 500 : 200 });
+  } catch {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Ingestion pipeline failed.",
+        error: "Ingestion pipeline failed.",
       },
       { status: 500 },
     );

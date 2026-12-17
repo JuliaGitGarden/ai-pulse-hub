@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { CATEGORY_SLUGS } from "@/lib/types";
 
+import { parseHttpUrl } from "@/lib/utils/url-normalizer";
+
 export const toggleBookmarkSchema = z.object({
   itemId: z.string().uuid("Invalid item identifier."),
 });
@@ -17,7 +19,7 @@ export function createQuickAddItemSchema(allowedTagSlugs: readonly string[]) {
     sourceUrl: z
       .string()
       .trim()
-      .url("Enter a valid http:// or https:// URL."),
+      .refine((value) => parseHttpUrl(value) !== null, "Enter a valid http:// or https:// URL."),
     sourceName: z
       .string()
       .trim()

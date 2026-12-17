@@ -22,11 +22,11 @@ export async function POST(request: Request) {
       purgedCount: result.purgedCount,
       ranAt: new Date().toISOString(),
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Cleanup failed.",
+        error: "Cleanup failed.",
       },
       { status: 500 },
     );

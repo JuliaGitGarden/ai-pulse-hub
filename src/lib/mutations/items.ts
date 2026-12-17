@@ -3,9 +3,12 @@ import { runScheduledRetentionPurge } from "@/lib/ingestion/purge";
 import { addSeedPulseItem, toggleSeedBookmark } from "@/lib/seed-store";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { normalizeUrl } from "@/lib/utils/url-normalizer";
+import { normalizeUrl, parseHttpUrl } from "@/lib/utils/url-normalizer";
 
 export { runScheduledRetentionPurge };
+
+/** Messages authored here may be displayed by a Server Action. */
+export class ItemActionError extends Error {}
 
 export async function toggleUserBookmark(
   itemId: string,
@@ -21,7 +24,7 @@ export async function toggleUserBookmark(
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    throw new Error("Sign in with an invited account to save bookmarks.");
+    throw new ItemActionError("Sign in with an invited account to save bookmarks.");
   }
 
   const { data: existing, error: selectError } = await supabase
@@ -32,7 +35,7 @@ export async function toggleUserBookmark(
     .maybeSingle();
 
   if (selectError) {
-    throw new Error(`Could not read bookmark state: ${selectError.message}`);
+    throw new Error("Could not read bookmark state.");
   }
 
   if (existing) {
@@ -43,7 +46,7 @@ export async function toggleUserBookmark(
       .eq("item_id", itemId);
 
     if (deleteError) {
-      throw new Error(`Could not remove bookmark: ${deleteError.message}`);
+      throw new Error("Could not remove bookmark.");
     }
     return { isBookmarked: false };
   }
@@ -53,7 +56,7 @@ export async function toggleUserBookmark(
     .insert({ user_id: user.id, item_id: itemId });
 
   if (insertError) {
-    throw new Error(`Could not save bookmark: ${insertError.message}`);
+    throw new Error("Could not save bookmark.");
   }
 
   return { isBookmarked: true };
@@ -67,8 +70,10 @@ export async function insertQuickAddPulseItem(input: {
   summaryBullets: string[];
   tags: string[];
 }): Promise<{ id: string }> {
+  const sourceUrl = parseHttpUrl(input.sourceUrl.trim())?.href;
+  if (!sourceUrl) throw new Error("Enter an absolute HTTP or HTTPS URL.");
   if (!isSupabaseConfigured()) {
-    const created = addSeedPulseItem(input);
+    const created = addSeedPulseItem({ ...input, sourceUrl });
     return { id: created.id };
   }
 
@@ -79,10 +84,10 @@ export async function insertQuickAddPulseItem(input: {
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    throw new Error("Sign in with an invited account to add items.");
+    throw new ItemActionError("Sign in with an invited account to add items.");
   }
 
-  const canonicalUrl = normalizeUrl(input.sourceUrl);
+  const canonicalUrl = normalizeUrl(sourceUrl);
   const uniqueSortedTags = Array.from(new Set(input.tags)).sort();
 
   const { data, error } = await supabase
@@ -90,7 +95,7 @@ export async function insertQuickAddPulseItem(input: {
     .insert({
       title: input.title,
       summary_bullets: input.summaryBullets,
-      source_url: input.sourceUrl,
+      source_url: sourceUrl,
       canonical_url: canonicalUrl,
       source_name: input.sourceName,
       category: input.category,
@@ -102,9 +107,9 @@ export async function insertQuickAddPulseItem(input: {
 
   if (error) {
     if (error.code === "23505") {
-      throw new Error("An item with this canonical URL already exists in the hub.");
+      throw new ItemActionError("An item with this canonical URL already exists in the hub.");
     }
-    throw new Error(`Could not save item: ${error.message}`);
+    throw new Error("Could not save item.");
   }
 
   return { id: data.id as string };

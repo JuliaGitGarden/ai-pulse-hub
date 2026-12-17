@@ -17,6 +17,17 @@ const TRACKING_QUERY_PARAMS = new Set([
   "feature",
 ]);
 
+export function parseHttpUrl(raw: string): URL | null {
+  if (raw.length > 2048 || /[\u0000-\u0020\u007f]/.test(raw) || !/^https?:\/\//i.test(raw)) return null;
+  try {
+    const url = new URL(raw);
+    return url.href.length <= 2048 && (url.protocol === "https:" || url.protocol === "http:")
+      ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Normalizes an external URL into a deterministic canonical form for deduplication.
  * - Enforces http/https protocols
@@ -26,21 +37,8 @@ const TRACKING_QUERY_PARAMS = new Set([
  * - Canonicalizes GitHub repo URLs (strips `.git` suffix and trailing slashes)
  */
 export function normalizeUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    throw new Error("URL cannot be empty.");
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error(`Invalid URL: ${rawUrl}`);
-  }
-
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
-  }
+  const parsed = parseHttpUrl(rawUrl.trim());
+  if (!parsed) throw new Error("Enter an absolute HTTP or HTTPS URL (max 2048 characters).");
 
   // Upgrade http -> https except localhost / loopback for local testing
   const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");

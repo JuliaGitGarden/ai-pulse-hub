@@ -7,6 +7,7 @@ import {
 } from "@/lib/types";
 import { buildFilterHref, toggleTagInList } from "@/lib/utils/filter-url";
 import { DAY_MS } from "@/lib/utils/lifecycle";
+import { parseHttpUrl } from "@/lib/utils/url-normalizer";
 
 interface PulseCardProps {
   item: PulseItem;
@@ -18,6 +19,9 @@ function formatPublishedMeta(isoDate: string): {
   relative: string;
 } {
   const date = new Date(isoDate);
+  if (!Number.isFinite(date.getTime())) {
+    return { readable: "Unknown date", relative: "unavailable" };
+  }
   const readable = new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -35,6 +39,7 @@ function formatPublishedMeta(isoDate: string): {
 }
 
 export function PulseCard({ item, filters }: PulseCardProps) {
+  const href = parseHttpUrl(item.sourceUrl)?.href;
   const categoryInfo = CATEGORY_MAP[item.category];
   const { readable, relative } = formatPublishedMeta(item.publishedAt);
 
@@ -68,14 +73,16 @@ export function PulseCard({ item, filters }: PulseCardProps) {
         </div>
 
         <h2 className="card-title max-w-[72ch] text-base leading-snug font-semibold sm:text-lg">
-          <a
-            href={item.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:underline focus-visible:underline"
-          >
-            {item.title}
-          </a>
+          {href ? (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:underline focus-visible:underline"
+            >
+              {item.title}
+            </a>
+          ) : item.title}
         </h2>
 
         <ul className="text-base-content/85 max-w-[74ch] list-disc space-y-1.5 pl-5 text-sm leading-relaxed">
@@ -104,14 +111,16 @@ export function PulseCard({ item, filters }: PulseCardProps) {
             })}
           </div>
 
-          <a
-            href={item.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="link link-hover text-base-content/65 text-xs font-medium"
-          >
-            Open source
-          </a>
+          {href && (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link link-hover text-base-content/65 text-xs font-medium"
+            >
+              Open source
+            </a>
+          )}
         </div>
       </div>
     </article>

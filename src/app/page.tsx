@@ -109,9 +109,9 @@ export default async function HomePage({ searchParams }: HomePageProps) {
                 </code>{" "}
                 and run{" "}
                 <code className="bg-base-300 rounded px-1 py-0.5">
-                  supabase/migrations/0001_initial_schema.sql
+                  supabase/migrations/*.sql
                 </code>{" "}
-                to switch to live PostgreSQL.
+                in order to switch to live PostgreSQL.
               </span>
             </div>
           )}

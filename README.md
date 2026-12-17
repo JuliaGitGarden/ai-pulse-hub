@@ -25,6 +25,7 @@ A fast, high-signal AI news, tooling, MCP server, and repository intelligence ag
 2. Copy `.env.example` to `.env.local` and add your Supabase and Gemini credentials (or run immediately without `.env.local` in **Local Seed Preview** mode).
 3. In your Supabase SQL Editor / Explorer, run:
    - `supabase/migrations/0001_initial_schema.sql`
+   - `supabase/migrations/0002_prelaunch_security.sql`
    - `supabase/seed.sql`
 4. Start the development server:
    ```bash

@@ -12,8 +12,6 @@ export interface SyncActionResponse {
   itemsAdded?: number;
 }
 
-const SYNC_COOLDOWN_MS = 2 * 60 * 1000;
-
 export async function syncSourcesNowAction(): Promise<SyncActionResponse> {
   if (!isSupabaseConfigured()) {
     return {
@@ -35,27 +33,13 @@ export async function syncSourcesNowAction(): Promise<SyncActionResponse> {
     };
   }
 
-  // Enforce a 2-minute cooldown across the team to avoid hammering upstream APIs
-  const admin = createSupabaseAdminClient();
-  const cooldownIso = new Date(Date.now() - SYNC_COOLDOWN_MS).toISOString();
-  const { data: recentRun } = await admin
-    .from("pipeline_runs")
-    .select("ran_at")
-    .eq("job_type", "ingest")
-    .in("status", ["success", "partial"])
-    .gte("ran_at", cooldownIso)
-    .order("ran_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (recentRun) {
-    return {
-      ok: false,
-      message: "Sources were synced under 2 minutes ago — wait briefly before re-syncing.",
-    };
-  }
-
   try {
+    const admin = createSupabaseAdminClient();
+    const { data: claimed, error } = await admin.rpc("claim_manual_sync");
+    if (error) return { ok: false, message: "Feed sync is temporarily unavailable." };
+    if (!claimed) {
+      return { ok: false, message: "A sync ran recently. Try again in two minutes." };
+    }
     const result = await runIngestionPipeline({ maxInsertPerRun: 30 });
     revalidatePath("/");
 
@@ -78,10 +62,10 @@ export async function syncSourcesNowAction(): Promise<SyncActionResponse> {
       itemsAdded: result.itemsAdded,
       message: summary,
     };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
-      message: err instanceof Error ? err.message : "Feed sync failed.",
+      message: "Feed sync failed.",
     };
   }
 }

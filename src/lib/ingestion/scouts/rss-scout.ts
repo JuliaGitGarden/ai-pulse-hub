@@ -1,7 +1,8 @@
 import type { RawScoutCandidate } from "@/lib/ingestion/types";
 import type { PulseCategory } from "@/lib/types";
 import { DAY_MS } from "@/lib/utils/lifecycle";
-import { parseXmlFeed } from "@/lib/ingestion/scouts/xml-feed-parser";
+import { readUpstreamText } from "@/lib/ingestion/read-upstream";
+import { MAX_FEED_BYTES, parseXmlFeed } from "@/lib/ingestion/scouts/xml-feed-parser";
 
 export interface RssFeedSource {
   id: string;
@@ -94,11 +95,7 @@ export async function runRssScout(
         cache: "no-store",
       });
 
-      if (!response.ok) {
-        throw new Error(`${source.sourceName} returned HTTP ${response.status}`);
-      }
-
-      const xml = await response.text();
+      const xml = await readUpstreamText(response, MAX_FEED_BYTES);
       const parsed = parseXmlFeed(xml, source.feedUrl);
       return { source, parsed };
     }),
@@ -110,11 +107,7 @@ export async function runRssScout(
     if (!result || !sourceMeta) continue;
 
     if (result.status === "rejected") {
-      const reason =
-        result.reason instanceof Error
-          ? result.reason.message
-          : String(result.reason);
-      warnings.push(`RSS feed "${sourceMeta.sourceName}" failed: ${reason}`);
+      warnings.push(`RSS feed "${sourceMeta.sourceName}" failed.`);
       continue;
     }
 

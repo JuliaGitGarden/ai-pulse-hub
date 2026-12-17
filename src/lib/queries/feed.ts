@@ -50,7 +50,7 @@ export async function getAllowedTagCatalog(): Promise<TagDefinition[]> {
 
   if (error || !data) {
     throw new Error(
-      `Failed to load tag_catalog from Supabase: ${error?.message ?? "Unknown error"}`,
+      "Failed to load tag catalog from Supabase.",
     );
   }
 

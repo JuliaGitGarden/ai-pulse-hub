@@ -51,11 +51,11 @@ export async function POST(request: Request) {
     return NextResponse.json(result, {
       status: result.ok ? 200 : 500,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         ok: false,
-        error: err instanceof Error ? err.message : "Daily maintenance failed.",
+        error: "Daily maintenance failed.",
       },
       { status: 500 },
     );

@@ -20,6 +20,7 @@ export function createSupabaseAdminClient() {
   }
 
   return createClient(url, serviceRoleKey, {
+    global: { fetch: (input, init) => fetch(input, { ...init, redirect: "error" }) },
     auth: {
       autoRefreshToken: false,
       persistSession: false,
