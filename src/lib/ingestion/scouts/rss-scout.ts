@@ -23,9 +23,9 @@ export const DEFAULT_RSS_SOURCES: readonly RssFeedSource[] = [
   },
   {
     id: "google-ai-blog",
-    sourceName: "Google Developers Blog",
-    feedUrl: "https://developers.googleblog.com/feeds/posts/default/-/AI?alt=rss",
-    defaultCategory: "product_updates",
+    sourceName: "Google AI Blog",
+    feedUrl: "https://blog.google/technology/ai/rss/",
+    defaultCategory: "models_releases",
     hintTags: ["google-gemini"],
     maxItems: 5,
   },

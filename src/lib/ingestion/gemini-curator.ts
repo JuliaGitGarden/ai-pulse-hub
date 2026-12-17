@@ -8,7 +8,8 @@ import type {
 import { CATEGORY_SLUGS } from "@/lib/types";
 
 const PLACEHOLDER_GEMINI_KEY = "your-gemini-api-key";
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const RETIRED_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-1.5-flash"]);
 const DEFAULT_BATCH_SIZE = 10;
 
 const geminiEnvelopeSchema = z.object({
@@ -132,8 +133,11 @@ export function createGeminiCurator(
   options: GeminiCuratorOptions = {},
 ): CandidateCurator {
   const apiKey = (options.apiKey ?? process.env.GEMINI_API_KEY)?.trim();
+  const rawModel = (options.model ?? process.env.GEMINI_MODEL)?.trim();
   const model =
-    (options.model ?? process.env.GEMINI_MODEL)?.trim() || DEFAULT_GEMINI_MODEL;
+    rawModel && !RETIRED_GEMINI_MODELS.has(rawModel)
+      ? rawModel
+      : DEFAULT_GEMINI_MODEL;
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
   const timeoutMs = options.timeoutMs ?? 25_000;
   const fetchFn = options.fetchImpl ?? fetch;
