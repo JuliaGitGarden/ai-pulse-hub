@@ -91,13 +91,23 @@ it("sends the service key only in headers and refuses redirects on privileged re
   expect(sends[0]!.redirect).toBe("error");
 });
 
-it("applies the security headers to the root, nested pages and API routes", async () => {
-  expect(await nextConfig.headers!()).toEqual([{
-    source: "/:path*", headers: expect.arrayContaining([
-      { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
-      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-    ]),
-  }]);
+it("applies DENY framing globally and SAMEORIGIN only to embedded /archify/* bundles", async () => {
+  expect(await nextConfig.headers!()).toEqual([
+    {
+      source: "/:path*",
+      headers: expect.arrayContaining([
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      ]),
+    },
+    {
+      source: "/archify/:path*",
+      headers: [
+        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+      ],
+    },
+  ]);
 });

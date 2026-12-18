@@ -97,6 +97,30 @@ export function CategorySidebar({
       </div>
 
       <div className="border-base-300 space-y-3 border-t pt-4">
+        <Link
+          href="/architecture"
+          className="btn btn-ghost border-base-300 btn-sm w-full justify-between border font-normal"
+        >
+          <span className="inline-flex items-center gap-2">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.65"
+              className="text-base-content/70 h-4 w-4"
+            >
+              <circle cx="10" cy="10" r="6.75" />
+              <path
+                d="M10 3.25v13.5M3.25 10h13.5"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>System Blueprint &amp; 3D</span>
+          </span>
+          <span className="badge badge-xs badge-ghost">3 views</span>
+        </Link>
+
         <div className="bg-base-100 border-base-300 rounded-box border p-3 text-xs">
           <div className="flex items-center justify-between gap-2 font-medium">
             <span>Retention lifecycle</span>
